@@ -11,7 +11,7 @@ fn median_u8(values: &mut [u8]) -> u8 {
     }
 }
 
-/// Estima a cor RGB dominante do fundo a partir dos píxeis periféricos da imagem.
+/// Estima a cor RGB dominante do fundo a partir dos píxeis periféricos da imagem
 fn estimate_background_rgb(img: &RgbImage, border_margin: u32) -> Rgb<f64> {
     let (w, h) = img.dimensions();
     let margin = border_margin.min(w / 4).min(h / 4).max(1);
@@ -42,7 +42,7 @@ fn estimate_background_rgb(img: &RgbImage, border_margin: u32) -> Rgb<f64> {
     ])
 }
 
-/// Gera máscara binária (255 = folha, 0 = fundo) pela distância euclidiana em RGB ao fundo.
+/// Gera máscara binária (255 = folha, 0 = fundo) pela distância euclidiana em RGB ao fundo
 fn mask_by_background_distance(
     img: &RgbImage,
     bg: Rgb<f64>,
@@ -64,7 +64,7 @@ fn mask_by_background_distance(
     mask
 }
 
-/// Dilatação binária simples com elemento estruturante quadrado (raio `radius`, 8-conectado).
+/// Dilatação binária simples com elemento estruturante quadrado 
 fn dilate_binary(mask: &GrayImage, radius: i32) -> GrayImage {
     let (w, h) = mask.dimensions();
     let mut out = GrayImage::new(w, h);
@@ -91,7 +91,7 @@ fn dilate_binary(mask: &GrayImage, radius: i32) -> GrayImage {
     out
 }
 
-/// Erosão binária simples com elemento estruturante quadrado (raio `radius`, 8-conectado).
+/// Erosão binária simples com elemento estruturante quadrado 
 fn erode_binary(mask: &GrayImage, radius: i32) -> GrayImage {
     let (w, h) = mask.dimensions();
     let mut out = GrayImage::new(w, h);
@@ -130,7 +130,7 @@ fn closing_binary(mask: &GrayImage, radius: i32) -> GrayImage {
     erode_binary(&dilated, radius)
 }
 
-/// Preenche buracos fechados dentro da máscara binária via inundação a partir das bordas da imagem.
+/// Preenche buracos fechados dentro da máscara binária via inundação a partir das bordas da imagem
 fn fill_holes_binary(mask: &GrayImage) -> GrayImage {
     let (w, h) = mask.dimensions();
     if w == 0 || h == 0 {

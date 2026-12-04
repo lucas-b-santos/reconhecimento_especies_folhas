@@ -7,7 +7,7 @@ pub struct LeafFeatures {
     pub circularity: f64,
     pub eccentricity: f64,
     pub rectangularity: f64,
-    pub radial_cv: f64, // coeficiente de variação do raio ao centroide
+    pub radial_cv: f64, 
     pub mean_r_norm: f64,
     pub mean_g_norm: f64,
     pub mean_b_norm: f64,
@@ -32,8 +32,6 @@ impl LeafFeatures {
     }
 }
 
-/// Extrai descritores invariantes de forma, borda e cor interna para uma folha.
-/// `border` deve estar nas coordenadas da própria `img` (sem offset de padding).
 pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Option<LeafFeatures> {
     if border.len() < 10 {
         return None;
@@ -42,7 +40,7 @@ pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Optio
     let rgb: RgbImage = img.to_rgb8();
     let (img_w, img_h) = rgb.dimensions();
 
-    // 1. Perímetro ponderado (1 para ortogonal, sqrt(2) para diagonal)
+    // Perímetro ponderado (1 para ortogonal, sqrt(2) para diagonal)
     let mut perimeter = 0.0_f64;
     for i in 0..border.len() {
         let (x1, y1) = border[i];
@@ -56,7 +54,7 @@ pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Optio
         };
     }
 
-    // 2. Bounding box local com margem de 1 pixel para preencher o interior da folha
+    // Bounding box local com margem de 1 pixel para preencher o interior da folha
     let min_x = border.iter().map(|p| p.0).min()?;
     let max_x = border.iter().map(|p| p.0).max()?;
     let min_y = border.iter().map(|p| p.1).min()?;
@@ -93,7 +91,7 @@ pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Optio
         }
     }
 
-    // 3. Coleta pixels da região da folha (interior + borda) e estatísticas de cor/momentos
+    // Coleta pixels da região da folha (interior + borda) e estatísticas de cor/momentos
     let mut region_pts: Vec<(f64, f64)> = Vec::new();
     let mut sum_rn = 0.0;
     let mut sum_gn = 0.0;
@@ -137,7 +135,7 @@ pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Optio
         return None;
     }
 
-    // 4. Centroide, momentos centrais, excentricidade e retângulo envolvente orientado
+    // Centroide, momentos centrais, excentricidade e retângulo envolvente orientado
     let cx = region_pts.iter().map(|p| p.0).sum::<f64>() / area;
     let cy = region_pts.iter().map(|p| p.1).sum::<f64>() / area;
 
@@ -179,7 +177,7 @@ pub fn extract_leaf_features(img: &DynamicImage, border: &[(u32, u32)]) -> Optio
     let obb_area = ((max_u - min_u) * (max_v - min_v)).max(1.0);
     let rectangularity = (area / obb_area).clamp(0.0, 1.0);
 
-    // 5. Assinatura radial da borda ao centroide
+    // Assinatura radial da borda ao centroide
     let radii: Vec<f64> = border
         .iter()
         .map(|&(bx, by)| ((bx as f64 - cx).powi(2) + (by as f64 - cy).powi(2)).sqrt())
