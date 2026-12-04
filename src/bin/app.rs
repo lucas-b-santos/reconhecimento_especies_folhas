@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")] // hide console window on Windows in release
+
 use std::{collections::HashMap, error::Error, path::PathBuf};
 use trabalho_folhas::pipeline::{
     feature_extraction::extract_leaf_features,
@@ -369,7 +371,6 @@ impl eframe::App for ImageBrowser {
 
             ui.label(format!("{} × {} px", dimensions.0, dimensions.1));
             ui.label(format!("Num. de Objetos: {}", total_objs));
-            ui.label(&self.obj_info);
             ui.separator();
 
             if ui.button("Alternar Objeto").clicked() {
