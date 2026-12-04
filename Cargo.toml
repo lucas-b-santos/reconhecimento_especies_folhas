@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+anyhow = "1.0.105"
+csv = "1"
 eframe = "0.33"
 image = "0.25"
 rfd = "0.15"
+serde = "1.0.229"
+smartcore = "0.7.0"

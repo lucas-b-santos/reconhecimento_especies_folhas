@@ -1,6 +1,5 @@
 use image::{DynamicImage, GrayImage, Rgb, RgbImage};
 use std::collections::VecDeque;
-use std::path::Path;
 
 fn median_u8(values: &mut [u8]) -> u8 {
     values.sort_unstable();

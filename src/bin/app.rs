@@ -1,131 +1,77 @@
-use std::{
-    error::Error,
-    fs,
-    path::{Path, PathBuf},
+use std::{collections::HashMap, error::Error, path::PathBuf};
+use trabalho_folhas::pipeline::{
+    feature_extraction::extract_leaf_features,
+    process_image,
+    train::{StandardScaler, predict_sample, train_model},
 };
-pub mod pipeline;
-use pipeline::process_image;
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
-use image::{DynamicImage, GenericImageView, ImageFormat, RgbaImage};
+use image::{ImageFormat, RgbaImage};
+use smartcore::{
+    ensemble::random_forest_classifier::RandomForestClassifier, linalg::basic::matrix::DenseMatrix,
+};
 
-const CROP_PADDING: u32 = 10;
+type LeafModel = RandomForestClassifier<f64, u32, DenseMatrix<f64>, Vec<u32>>;
 
-fn bbox_with_padding(
-    border: &[(u32, u32)],
-    image_width: u32,
-    image_height: u32,
-) -> Option<(u32, u32, u32, u32)> {
-    if border.is_empty() || image_width == 0 || image_height == 0 {
+const BBOX_THICKNESS: u32 = 3;
+
+fn border_bounds(border: &[(u32, u32)]) -> Option<(u32, u32, u32, u32)> {
+    if border.is_empty() {
         return None;
     }
 
-    let (min_x, max_x, min_y, max_y) = border.iter().fold(
-        (u32::MAX, 0, u32::MAX, 0),
-        |(min_x, max_x, min_y, max_y), &(x, y)| {
-            (min_x.min(x), max_x.max(x), min_y.min(y), max_y.max(y))
+    Some(border.iter().fold(
+        (u32::MAX, u32::MAX, 0, 0),
+        |(min_x, min_y, max_x, max_y), &(x, y)| {
+            (min_x.min(x), min_y.min(y), max_x.max(x), max_y.max(y))
         },
-    );
-
-    // The border coordinates include the one-pixel padding used by the pipeline.
-    let min_x = min_x.saturating_sub(1).min(image_width - 1);
-    let max_x = max_x.saturating_sub(1).min(image_width - 1);
-    let min_y = min_y.saturating_sub(1).min(image_height - 1);
-    let max_y = max_y.saturating_sub(1).min(image_height - 1);
-
-    let left = min_x.saturating_sub(CROP_PADDING);
-    let top = min_y.saturating_sub(CROP_PADDING);
-    let right = max_x.saturating_add(CROP_PADDING).min(image_width - 1);
-    let bottom = max_y.saturating_add(CROP_PADDING).min(image_height - 1);
-
-    Some((left, top, right - left + 1, bottom - top + 1))
+    ))
 }
 
-fn process_directory(directory: &Path) -> Result<(), Box<dyn Error>> {
-    if !directory.is_dir() {
-        return Err(format!("{} não é um diretório", directory.display()).into());
+fn draw_bounding_box(image: &mut RgbaImage, border: &[(u32, u32)]) {
+    let (width, height) = image.dimensions();
+    if width == 0 || height == 0 {
+        return;
     }
 
-    let mut image_paths = fs::read_dir(directory)?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()?;
-    image_paths.retain(|path| {
-        path.is_file()
-            && path
-                .extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("bmp"))
-    });
-    image_paths.sort();
+    let Some((min_x, min_y, max_x, max_y)) = border_bounds(border) else {
+        return;
+    };
+    let color = image::Rgba([255, 0, 0, 255]);
 
-    let output_directory = directory.join("recortes");
-    fs::create_dir_all(&output_directory)?;
+    for offset in 0..BBOX_THICKNESS {
+        let left = min_x.saturating_add(offset).min(max_x);
+        let right = max_x.saturating_sub(offset).max(min_x);
+        let top = min_y.saturating_add(offset).min(max_y);
+        let bottom = max_y.saturating_sub(offset).max(min_y);
 
-    let mut crop_count = 0;
-    for path in &image_paths {
-        let image = match image::open(path) {
-            Ok(image) => image,
-            Err(error) => {
-                eprintln!("Falha ao abrir {}: {error}", path.display());
-                continue;
-            }
-        };
-
-        let borders = process_image(&image);
-        let (image_width, image_height) = image.dimensions();
-        let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-            eprintln!(
-                "Não foi possível obter o nome do arquivo {}",
-                path.display()
-            );
-            continue;
-        };
-
-        let mut saved_for_image = 0;
-        for (index, border) in borders.iter().enumerate() {
-            let Some((left, top, width, height)) =
-                bbox_with_padding(border, image_width, image_height)
-            else {
-                continue;
-            };
-
-            let output_path = output_directory.join(format!("{stem}_objeto_{}.bmp", index + 1));
-            match save_crop(&image, left, top, width, height, &output_path) {
-                Ok(()) => {
-                    crop_count += 1;
-                    saved_for_image += 1;
-                    println!("Recorte salvo: {}", output_path.display());
+        for x in left..=right {
+            if x < width {
+                if top < height {
+                    image.put_pixel(x, top, color);
                 }
-                Err(error) => eprintln!("Falha ao salvar {}: {error}", output_path.display()),
+                if bottom < height {
+                    image.put_pixel(x, bottom, color);
+                }
             }
         }
-
-        println!(
-            "{}: {} objeto(s) recortado(s)",
-            path.display(),
-            saved_for_image
-        );
+        for y in top..=bottom {
+            if y < height {
+                if left < width {
+                    image.put_pixel(left, y, color);
+                }
+                if right < width {
+                    image.put_pixel(right, y, color);
+                }
+            }
+        }
     }
-
-    println!(
-        "Concluído: {} imagem(ns) BMP analisada(s), {} recorte(s) salvo(s) em {}",
-        image_paths.len(),
-        crop_count,
-        output_directory.display()
-    );
-    Ok(())
 }
 
-fn save_crop(
-    image: &DynamicImage,
-    left: u32,
-    top: u32,
-    width: u32,
-    height: u32,
-    output_path: &Path,
-) -> image::ImageResult<()> {
-    image
-        .crop_imm(left, top, width, height)
-        .save_with_format(output_path, ImageFormat::Bmp)
+enum ObjectPrediction {
+    Predicted(String),
+    FeaturesUnavailable,
+    Failed(String),
 }
 
 struct LoadedImage {
@@ -134,23 +80,39 @@ struct LoadedImage {
     displayed: RgbaImage,
     texture: Option<TextureHandle>,
     borders: Vec<Vec<(u32, u32)>>,
+    predictions: Vec<ObjectPrediction>,
     current_obj: usize,
 }
 
 struct ImageBrowser {
+    model: LeafModel,
+    scaler: StandardScaler,
     images: Vec<LoadedImage>,
     selected: usize,
     status: String,
     obj_info: String,
+    prediction_info: String,
+    class_map: HashMap<String, String>,
 }
 
 impl ImageBrowser {
-    fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    fn new(_cc: &eframe::CreationContext<'_>, model: LeafModel, scaler: StandardScaler) -> Self {
         Self {
+            model,
+            scaler,
             images: Vec::new(),
             selected: 0,
             status: "Nenhuma imagem carregada".to_owned(),
             obj_info: "".to_owned(),
+            prediction_info: "".to_owned(),
+            class_map: HashMap::from([
+                ("araca".to_owned(), "Araça".to_owned()),
+                ("folhado".to_owned(), "Folhado".to_owned()),
+                ("quaresmeira".to_owned(), "Quaresmeira".to_owned()),
+                ("pessegueiro".to_owned(), "Pessegueiro".to_owned()),
+                ("coleus".to_owned(), "Coleus".to_owned()),
+                ("uva_do_mato".to_owned(), "Uva do Mato".to_owned()),
+            ]),
         }
     }
 
@@ -170,12 +132,37 @@ impl ImageBrowser {
             match image::open(&path) {
                 Ok(image) => {
                     let borders = process_image(&image);
+                    let predictions = borders
+                        .iter()
+                        .enumerate()
+                        .map(|(index, border)| {
+                            let Some(features) = extract_leaf_features(&image, border) else {
+                                return ObjectPrediction::FeaturesUnavailable;
+                            };
+
+                            match predict_sample(&self.model, &self.scaler, &features.to_vec()) {
+                                Ok(class_name) => {
+                                    ObjectPrediction::Predicted(class_name.to_owned())
+                                }
+                                Err(error) => {
+                                    errors.push(format!(
+                                        "Falha ao prever objeto {} em {}: {error}",
+                                        index + 1,
+                                        path.display()
+                                    ));
+                                    ObjectPrediction::Failed(error.to_string())
+                                }
+                            }
+                        })
+                        .collect();
+                    let rgba = image.to_rgba8();
                     loaded.push(LoadedImage {
                         path,
-                        original: image.to_rgba8(),
-                        displayed: image.to_rgba8(),
+                        original: rgba.clone(),
+                        displayed: rgba,
                         texture: None,
                         borders,
+                        predictions,
                         current_obj: 0,
                     });
                 }
@@ -189,7 +176,7 @@ impl ImageBrowser {
             format!("{} imagem(ns) carregada(s)", self.images.len())
         } else {
             format!(
-                "{} imagem(ns) carregada(s); falha ao abrir: {}",
+                "{} imagem(ns) carregada(s); avisos: {}",
                 self.images.len(),
                 errors.join("; ")
             )
@@ -199,35 +186,54 @@ impl ImageBrowser {
     fn set_selected(&mut self, index: usize) {
         if index < self.images.len() {
             self.selected = index;
-            self.set_obj(0);
         }
-        self.reset_current();
+        self.set_obj(0);
     }
 
     fn set_obj(&mut self, obj: usize) {
-        if let Some(image) = self.current_mut() {
-            image.current_obj = obj;
-            if !image.borders.is_empty() {
-                let total_pixels = image.borders[obj].len();
-                self.obj_info = format!(
+        let class_map = self.class_map.clone();
+        let (obj_info, prediction_info) = if let Some(image) = self.current_mut() {
+            image.displayed = image.original.clone();
+            image.texture = None;
+
+            if let Some(border) = image.borders.get(obj) {
+                image.current_obj = obj;
+                draw_bounding_box(&mut image.displayed, border);
+                let obj_info = format!(
                     "Objeto {}/{} ({} pixels)",
                     obj + 1,
                     image.borders.len(),
-                    total_pixels
+                    border.len()
                 );
+                let prediction_info = match &image.predictions[obj] {
+                    ObjectPrediction::Predicted(class_name) => {
+                        let translated_class = class_map
+                            .get(class_name)
+                            .cloned()
+                            .unwrap_or_else(|| class_name.clone());
+                        format!("Classe prevista: {translated_class}")
+                    }
+                    ObjectPrediction::FeaturesUnavailable => {
+                        "Classe não disponível: não foi possível extrair as características"
+                            .to_owned()
+                    }
+                    ObjectPrediction::Failed(error) => {
+                        format!("Falha na previsão: {error}")
+                    }
+                };
+                (obj_info, prediction_info)
             } else {
-                self.obj_info = "Nenhum objeto detectado".to_owned();
+                image.current_obj = 0;
+                (
+                    "Nenhum objeto detectado".to_owned(),
+                    "Nenhuma classe prevista".to_owned(),
+                )
             }
         } else {
-            self.obj_info = "".to_owned();
-        }
-    }
-
-    fn reset_current(&mut self) {
-        if let Some(image) = self.current_mut() {
-            image.displayed = image.original.clone();
-            image.texture = None;
-        }
+            ("".to_owned(), "".to_owned())
+        };
+        self.obj_info = obj_info;
+        self.prediction_info = prediction_info;
     }
 
     fn texture_for_current(&mut self, ctx: &egui::Context) -> Option<&TextureHandle> {
@@ -367,27 +373,17 @@ impl eframe::App for ImageBrowser {
             ui.separator();
 
             if ui.button("Alternar Objeto").clicked() {
-                let (_, selected_images) = self.images.split_at_mut(self.selected);
-                let image = &mut selected_images[0];
-
-                if !image.borders.is_empty() {
-                    let new_obj = (image.current_obj + 1) % image.borders.len();
-                    self.set_obj(new_obj);
-                    self.reset_current();
+                let next_obj = self.current().and_then(|image| {
+                    (!image.borders.is_empty())
+                        .then_some((image.current_obj + 1) % image.borders.len())
+                });
+                if let Some(next_obj) = next_obj {
+                    self.set_obj(next_obj);
                 }
             }
 
-            let (_, selected_images) = self.images.split_at_mut(self.selected);
-            let image = &mut selected_images[0];
-
-            if !image.borders.is_empty() {
-                let borders = &image.borders[image.current_obj];
-                for (x, y) in borders {
-                    image
-                        .displayed
-                        .put_pixel(*x, *y, image::Rgba([255, 0, 0, 255]));
-                }
-            }
+            ui.label(&self.prediction_info);
+            ui.separator();
 
             if let Some(texture) = self.texture_for_current(ctx) {
                 let available = ui.available_size();
@@ -402,54 +398,28 @@ impl eframe::App for ImageBrowser {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut args = std::env::args_os();
-    let program = args.next().unwrap_or_default();
-
-    if let Some(directory) = args.next() {
-        if directory == "--help" || directory == "-h" {
-            println!(
-                "Uso: {} <diretório-com-imagens-BMP>",
-                Path::new(&program).display()
-            );
-            return Ok(());
-        }
-        if args.next().is_some() {
-            return Err(format!(
-                "Uso: {} <diretório-com-imagens-BMP>",
-                Path::new(&program).display()
-            )
-            .into());
-        }
-        return process_directory(Path::new(&directory));
-    }
-
-    // eframe::run_native(
-    //     "Navegador de imagens",
-    //     eframe::NativeOptions::default(),
-    //     Box::new(|cc| Ok(Box::new(ImageBrowser::new(cc)))),
-    // )?;
-    
+    let (model, scaler) = train_model()?;
+    eframe::run_native(
+        "Navegador de imagens",
+        eframe::NativeOptions::default(),
+        Box::new(move |cc| Ok(Box::new(ImageBrowser::new(cc, model, scaler)))),
+    )?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::bbox_with_padding;
+    use super::draw_bounding_box;
+    use image::{Rgba, RgbaImage};
 
     #[test]
-    fn bbox_adds_padding_and_clamps_to_image_edges() {
-        assert_eq!(
-            bbox_with_padding(&[(11, 21), (20, 30)], 100, 100),
-            Some((0, 10, 30, 30))
-        );
-        assert_eq!(
-            bbox_with_padding(&[(98, 98)], 100, 100),
-            Some((87, 87, 13, 13))
-        );
-    }
+    fn bounding_box_is_drawn_around_the_border_extent() {
+        let mut image = RgbaImage::from_pixel(12, 12, Rgba([0, 0, 0, 255]));
 
-    #[test]
-    fn bbox_is_absent_for_empty_border() {
-        assert_eq!(bbox_with_padding(&[], 100, 100), None);
+        draw_bounding_box(&mut image, &[(1, 1), (10, 10)]);
+
+        assert_eq!(image.get_pixel(1, 1), &Rgba([255, 0, 0, 255]));
+        assert_eq!(image.get_pixel(2, 5), &Rgba([255, 0, 0, 255]));
+        assert_eq!(image.get_pixel(5, 5), &Rgba([0, 0, 0, 255]));
     }
 }
