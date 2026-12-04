@@ -213,7 +213,6 @@ impl ConfusionMatrix6 {
         }
     }
 
-    /// Exporta a matriz de confusao para CSV para facilitar tabelas ou graficos no relatorio.
     pub fn save_csv(&self, path: &Path) -> Result<()> {
         #[derive(Serialize)]
         struct CmRow<'a> {
@@ -416,7 +415,6 @@ fn train_and_evaluate_rf(
 
 
 
-/// Inferencia de uma nova amostra retornando o nome da classe em `CLASS_NAMES`.
 pub fn predict_sample<'a>(
     model: &RandomForestClassifier<f64, u32, DenseMatrix<f64>, Vec<u32>>,
     scaler: &StandardScaler,
@@ -443,11 +441,9 @@ pub fn predict_sample<'a>(
         .ok_or_else(|| anyhow!("Indice de classe fora do intervalo: {}", id))
 }
 
-pub fn train_model() -> Result<(RandomForestClassifier<f64, u32, DenseMatrix<f64>, Vec<u32>>, StandardScaler)> {
-    
+pub fn train_model() -> Result<(RandomForestClassifier<f64, u32, DenseMatrix<f64>, Vec<u32>>, StandardScaler)> {    
     let (x_rows, y_labels) = load_consolidated_csv()?;
 
-    // 3. Treina e avalia o ensemble (com 6-fold ou min(6, n))
     let k = 6usize.min(x_rows.len());
     let (model, scaler) = train_and_evaluate_rf(&x_rows, &y_labels, k)?;
 
